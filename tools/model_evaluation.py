@@ -104,7 +104,7 @@ def evaluate_frozen_model(
     rows = [list(transform(record.features)) for record in evaluation_records]
     probabilities = model.predict_proba(rows)
     scores = [float(result[1]) for result in probabilities]
-    predictions = [1 if score > threshold else 0 for score in scores]
+    predictions = [1 if score >= threshold else 0 for score in scores]
     return evaluate_predictions(
         [record.label for record in evaluation_records],
         predictions,
@@ -146,7 +146,7 @@ def tune_threshold(
     labels = [record.label for record in validation_records]
     candidates = []
     for threshold in threshold_grid:
-        predictions = [1 if score > threshold else 0 for score in scores]
+        predictions = [1 if score >= threshold else 0 for score in scores]
         report = evaluate_predictions(labels, predictions, scores, threshold)
         candidates.append(report)
 

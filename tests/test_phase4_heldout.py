@@ -77,6 +77,29 @@ class Phase4HeldoutTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["test"]["accuracy"], 1.0)
 
+    def test_threshold_boundary_is_included_as_anomaly(self):
+        class BoundaryModel:
+            def fit(self, rows):
+                raise AssertionError("Phase 4 must not refit a frozen model artifact")
+
+            def predict_proba(self, rows):
+                return [[1.0 - (0.5 if row[0] > 0.5 else 0.0), 0.5 if row[0] > 0.5 else 0.0] for row in rows]
+
+        train, validation, test = self.records()
+        test = [
+            DatasetRecord((0.1,) + (0.0,) * 11, 0, "test-normal"),
+            DatasetRecord((0.9,) + (0.0,) * 11, 1, "test-anomaly"),
+        ]
+        report = evaluate_heldout(
+            train,
+            validation,
+            test,
+            model=BoundaryModel(),
+            threshold=0.5,
+        )
+
+        self.assertEqual(report["test"]["confusion_matrix"], {"tn": 1, "fp": 0, "fn": 0, "tp": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
