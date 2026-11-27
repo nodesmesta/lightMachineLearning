@@ -18,8 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from sydeco_lightml_core.core import CoreService
-from sydeco_lightml_core.keys import DEFAULT_DEV_PUBKEY_PEM
-from sydeco_lightml_core.secrets import generate_token, write_token
+from sydeco_lightml_core.secrets import write_token
 
 DATA_DIR_ENV = os.environ.get("SYDECO_LIGHTML_DATA_DIR")
 DATA_DIR = Path(DATA_DIR_ENV) if DATA_DIR_ENV else (REPO_ROOT / "run_data")
@@ -29,19 +28,35 @@ PORT = int(os.environ.get("SYDECO_LIGHTML_PORT", "8000"))
 HOST = os.environ.get("SYDECO_LIGHTML_HOST", "127.0.0.1")
 
 
+def _ensure_private_dir(path: Path) -> None:
+    """Create or harden a runtime directory for the current account only."""
+    path.mkdir(parents=True, exist_ok=True)
+    os.chmod(path, 0o700)
+
+
+def _require_trusted_key_configuration() -> Path | None:
+    configured = os.environ.get("SYDECO_LIGHTML_TRUSTED_KEYS_FILE")
+    candidates = [Path(configured)] if configured else []
+    candidates.extend((Path("/etc/sydeco-lightml/trusted_keys.json"), DATA_DIR / "trusted_keys.json"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    searched = ", ".join(str(path) for path in candidates)
+    raise RuntimeError(
+        "trusted key configuration is required; refusing to generate or overwrite "
+        f"runtime trust anchors (searched: {searched})"
+    )
+
+
 def setup_service() -> CoreService:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(DATA_DIR)
+    _ensure_private_dir(DATA_DIR / "secrets")
 
-    # 1. Setup trusted public keys
-    if DEV_PUB_KEY.exists():
-        with open(DEV_PUB_KEY, "r", encoding="ascii") as fh:
-            pub_pem = fh.read()
-    else:
-        pub_pem = DEFAULT_DEV_PUBKEY_PEM
-    with open(DATA_DIR / "trusted_keys.json", "w", encoding="utf-8") as fh:
-        json.dump({"sydeco-test-key-v1": pub_pem}, fh)
+    # Trust anchors are provisioned by the deployment boundary. The launcher
+    # must never generate, overwrite, or silently replace them with a test key.
+    _require_trusted_key_configuration()
 
-    # 2. Instantiate CoreService
+    # 1. Instantiate CoreService
     service = CoreService(data_dir=str(DATA_DIR), worker_mode="inprocess")
 
     # 3. Install bundle if not registered or update
